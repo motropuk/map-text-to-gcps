@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Map text to GCPs</title>
+<meta name="description" content="Reads the text on IIIF maps with Gemini, geocodes the labels and drafts Allmaps Georeference Annotations for review.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Spectral:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1420);--ink:light-dark(#14161a,#e8ecf2);--mute:light-dark(#5b6270,#9aa3b2);--line:light-dark(#dfe3ea,#243042);--panel:light-dark(#f4f6f9,#131c2b);--blue:#00356b;--acc:#1d6fe0;--ok:#12a150;--warn:#b47a00;--err:#c4302b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+a{color:var(--acc)}
+.top{background:var(--blue);color:#fff;padding:28px 16px 24px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+.top .wrap{padding:0}
+h1{font:600 clamp(32px,5vw,48px)/1.05 Spectral,Georgia,serif;margin:0 0 8px}
+.top p{margin:0;max-width:70ch;color:#d6e2f2}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,340px);gap:24px;padding:24px 0}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+section,aside{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
+h2{font:600 20px/1.2 Spectral,Georgia,serif;margin:0 0 12px}
+label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
+label small,.hint{font-weight:400;color:var(--mute);font-size:13px}
+input,select,textarea{width:100%;font:16px Inter,system-ui,sans-serif;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+textarea{min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:14px}
+input[type=checkbox]{width:20px;height:20px;vertical-align:middle;margin:0 6px 0 0}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:600 15px Inter,sans-serif;cursor:pointer;text-decoration:none;margin:4px 6px 4px 0}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#keyNote{font-size:13px;color:var(--mute);margin:6px 0 0}
+.runlog,.log{list-style:none;margin:12px 0 0;padding:10px;max-height:220px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;font:13px/1.45 ui-monospace,Menlo,monospace}
+.runlog:empty{display:none}
+li.warn{color:var(--warn)}li.err{color:var(--err)}
+#results{display:grid;gap:20px;padding-bottom:40px}
+.card{border:1px solid var(--line);border-radius:10px;padding:18px;background:var(--panel)}
+.card header{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap}
+.card h3{font:600 22px/1.2 Spectral,Georgia,serif;margin:0}
+.sub{margin:4px 0 0;color:var(--mute);font-size:14px}
+.badge{font-size:13px;font-weight:700;padding:4px 10px;border-radius:99px;background:var(--line)}
+.badge[data-s=done]{background:var(--ok);color:#fff}.badge[data-s=error],.badge[data-s=needs-review]{background:var(--err);color:#fff}
+.bar{height:4px;background:var(--line);border-radius:4px;margin:12px 0;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+.body{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px;margin-top:12px}
+@media(max-width:800px){.body{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}canvas{width:100%;height:auto;border-radius:6px;background:var(--line)}
+figcaption,.note{font-size:13px;color:var(--mute)}
+details{margin-top:14px}summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+tr[data-st=selected] td:first-child{box-shadow:inset 4px 0 var(--ok)}
+tr[data-st=outlier]{opacity:.7}
+small{color:var(--mute)}
+#batch{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.foot{color:var(--mute);font-size:13px;padding:0 0 40px}
+@media(max-width:600px){.row{grid-template-columns:minmax(0,1fr)}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<div class="top"><div class="wrap">
+  <h1>Map text to ground control points</h1>
+  <p>Paste IIIF manifest links. Gemini reads the place names on each map, a gazetteer locates them, and the points that agree with each other become a draft Georeference Annotation for you to review in Allmaps. Nothing is saved to Allmaps by this page.</p>
+</div></div>
+
+<div class="wrap">
+<main>
+  <section>
+    <h2>Maps to process</h2>
+    <form id="form">
+      <label for="manifests">IIIF manifest, collection or image-service URLs <small>(one per line)</small></label>
+      <textarea id="manifests" placeholder="https://collections.library.yale.edu/manifests/..." spellcheck="false" required></textarea>
+      <div class="row">
+        <div><label for="hint">Place shown <small>(optional, improves geocoding)</small></label><input id="hint" placeholder="New Haven, Connecticut"></div>
+        <div><label for="bbox">Bounding box <small>(optional: W,S,E,N)</small></label><input id="bbox" placeholder="-72.99,41.26,-72.87,41.35"></div>
+      </div>
+      <p class="hint">The place and box apply to every map in this run. Leave them blank and Gemini will work out the area from each map.</p>
+      <button class="btn primary" id="run" type="submit">Run</button>
+      <button class="btn" id="stop" type="button" hidden>Stop after current step</button>
+    </form>
+    <ol class="runlog" id="runlog"></ol>
+  </section>
+
+  <aside>
+    <h2>Gemini API key</h2>
+    <label for="apiKey">Key <small>(from Google AI Studio)</small></label>
+    <input id="apiKey" type="password" autocomplete="off" spellcheck="false">
+    <label><input type="checkbox" id="remember"> Remember in this browser</label>
+    <button class="btn" id="check" type="button">Check key</button>
+    <button class="btn" id="forget" type="button">Forget key</button>
+    <p id="keyNote"></p>
+
+    <details>
+      <summary>Settings</summary>
+      <label for="model">Model id</label><input id="model">
+      <label for="thinkingLevel">Thinking level</label>
+      <select id="thinkingLevel"><option>LOW</option><option>MEDIUM</option><option>HIGH</option><option>XHIGH</option></select>
+      <label for="tileSourcePx">Tile size <small>(source pixels; smaller reads finer lettering, costs more calls)</small></label><input id="tileSourcePx" type="number" min="800" step="100">
+      <label for="ransacThresholdPct">Outlier threshold <small>(% of image diagonal)</small></label><input id="ransacThresholdPct" type="number" min="0.5" max="15" step="0.5">
+      <label for="maxGcps">Maximum GCPs per map</label><input id="maxGcps" type="number" min="3" max="100">
+      <label for="maxCanvases">Maximum canvases per manifest</label><input id="maxCanvases" type="number" min="1" max="500">
+      <label><input type="checkbox" id="useIntersections"> Match street intersections (OpenStreetMap Overpass)</label>
+      <label for="nominatimEmail">Contact email for Nominatim <small>(optional; requested for heavy use)</small></label><input id="nominatimEmail" type="email">
+      <label for="geonamesUser">GeoNames username <small>(optional fallback for historical names)</small></label><input id="geonamesUser">
+      <button class="btn" id="clearCache" type="button">Clear geocoding cache</button>
+    </details>
+  </aside>
+</main>
+
+<div id="batch" hidden><strong id="batchCount"></strong><button class="btn" id="all" type="button">Download all drafts (Annotation Page)</button></div>
+<div id="results"></div>
+<p class="foot">Geocoding: <a href="https://nominatim.openstreetmap.org/" target="_blank" rel="noopener">Nominatim</a> and <a href="https://overpass-api.de/" target="_blank" rel="noopener">Overpass</a>, data &copy; OpenStreetMap contributors (ODbL). Transcription: Google Gemini. Your key and settings stay in this browser.</p>
+</div>
+
+<script type="module">
+/*__CODE__*/
+</script>
+</body>
+</html>
